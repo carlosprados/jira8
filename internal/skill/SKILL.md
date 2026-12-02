@@ -235,6 +235,26 @@ jira8 issue attachment add ABC-123 a.png b.log
 jira8 issue create --project ABC --type Task --summary "…" --markdown --description-file spec.md --dry-run
 ```
 
+### Reindex
+
+```sh
+jira8 issue reindex ABC-123 ABC-124 -o json
+```
+
+For data changed behind Jira's back (a direct database fix): the issue view
+shows the new value, but JQL, boards and `issue list` still find the old one
+until the issue is reindexed. It reindexes fields, comments, change history
+and worklogs, and changes nothing: the update date and the history stay.
+Synchronous (well under a second per issue); needs Jira administrator rights.
+Never reindex to "refresh" after a normal jira8 write: Jira already did.
+
+`-o json` gives one entry per key, in order: `{key, status, error?,
+startTime?, finishTime?, url}`, with `status` one of `reindexed`,
+`not_found`, `forbidden`, `unsupported`, `unreachable`, `error`, `skipped`.
+A missing issue does not stop the rest; `forbidden`, `unsupported` and
+`unreachable` do, and the remaining keys come out `skipped`. The JSON is
+printed even on failure; the exit code is the first failure's (4, 3, 8, 7).
+
 ## Labels, components, versions and custom fields
 
 ```sh
@@ -393,6 +413,7 @@ command usage. The exit code tells what failed:
 | 5 | Jira rejected the request (400, 409, other 4xx) | read the message below |
 | 6 | Jira failed (5xx) or kept rate-limiting | retry later |
 | 7 | Jira was not reached (network, VPN, timeout) | tell the user; do not loop |
+| 8 | this Jira version lacks the endpoint (`issue reindex`) | tell the user; there is no fallback |
 
 - `Jira API error (HTTP n): message; field: message`:
   - `400` naming a value (`Priority name 'High' is not valid`): check
