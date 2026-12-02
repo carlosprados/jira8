@@ -36,4 +36,5 @@ func init() {
 	IssueCmd.AddCommand(unwatchCmd)
 	IssueCmd.AddCommand(watchersCmd)
 	IssueCmd.AddCommand(reindexCmd)
+	IssueCmd.AddCommand(importCmd)
 }

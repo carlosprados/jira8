@@ -163,6 +163,7 @@ jira8 issue assign MYPROJ-123 jdoe                     # assign only (needs just
 jira8 issue watch MYPROJ-123                           # watch / unwatch it (you, or a user as 2nd arg)
 jira8 issue watchers MYPROJ-123
 jira8 issue reindex MYPROJ-123 MYPROJ-124 -o json      # after a direct DB fix: JQL sees it again (admin)
+jira8 issue import issues.json --markdown --dry-run     # create issues with their original dates (admin; Jira's JSON importer format)
 jira8 issue edit MYPROJ-123 --epic-link MYPROJ-42      # link to Epic
 jira8 issue edit MYPROJ-123 --epic-link ""             # detach from Epic
 jira8 issue edit MYPROJ-123 --due-date 2026-09-24 --original-estimate 5d
@@ -403,7 +404,7 @@ jira8 open MYPROJ-123 -o json    # {key, url}, no browser
 | 5 | rejected by Jira (400, 409, other 4xx) |
 | 6 | Jira server error (5xx) or rate limit after the retries |
 | 7 | Jira not reachable (network, VPN, timeout) |
-| 8 | this Jira version lacks the endpoint (`issue reindex`) |
+| 8 | this Jira lacks the endpoint (`issue reindex`) or the importer (`issue import`) |
 
 ### Dry run
 

@@ -13,6 +13,18 @@ const jiraTimeLayout = "2006-01-02T15:04:05.000-0700"
 // WorklogStarted normalises a --date value to Jira's worklog format. A bare
 // date means 09:00 local time; values without an offset are local time.
 func WorklogStarted(s string) (string, error) {
+	t, err := JiraTime(s)
+	if err != nil {
+		return "", fmt.Errorf("invalid --date %q: use YYYY-MM-DD, YYYY-MM-DDTHH:MM or RFC 3339", s)
+	}
+	return t, nil
+}
+
+// JiraTime normalises a date to Jira's timestamp format
+// (2006-01-02T15:04:05.000-0700), the one worklogs and the JSON importer
+// accept. A bare date means 09:00 local time; values without an offset are
+// local time. Empty stays empty.
+func JiraTime(s string) (string, error) {
 	if s == "" {
 		return "", nil
 	}
@@ -29,7 +41,7 @@ func WorklogStarted(s string) (string, error) {
 			return t.Format(jiraTimeLayout), nil
 		}
 	}
-	return "", fmt.Errorf("invalid --date %q: use YYYY-MM-DD, YYYY-MM-DDTHH:MM or RFC 3339", s)
+	return "", fmt.Errorf("invalid date %q: use YYYY-MM-DD, YYYY-MM-DDTHH:MM or RFC 3339", s)
 }
 
 var durationRe = regexp.MustCompile(`^\s*(\d+(?:\.\d+)?[wdhm]\s*)+$`)

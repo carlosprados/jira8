@@ -1,6 +1,6 @@
 ---
 name: jira8
-description: Read and change issues in a Jira Server 8 / Data Center instance from the shell with the `jira8` CLI — list and search (JQL), view with comments and change history, create, edit, transition, view kanban boards and rank on them, link, assign, watch, comment, log work, attach files, manage Epics and their progress, list projects, and query a project's valid types, statuses and priorities. Load whenever the task mentions Jira, an issue key (ABC-123), tickets, bugs, stories, epics, sprints or kanban columns, worklogs or "imputar horas" in Jira, or turning notes into Jira issues. Use INSTEAD of calling the Jira REST API by hand.
+description: Read and change issues in a Jira Server 8 / Data Center instance from the shell with the `jira8` CLI — list and search (JQL), view with comments and change history, create, edit, transition, view kanban boards and rank on them, link, assign, watch, comment, log work, attach files, manage Epics and their progress, list projects, import issues from other systems keeping their original dates, reindex issues changed outside Jira, and query a project's valid types, statuses and priorities. Load whenever the task mentions Jira, an issue key (ABC-123), tickets, bugs, stories, epics, sprints or kanban columns, worklogs or "imputar horas" in Jira, turning notes into Jira issues, or migrating/importing issues into Jira. Use INSTEAD of calling the Jira REST API by hand.
 ---
 
 # jira8 — Jira Server 8 from the shell
@@ -255,6 +255,57 @@ A missing issue does not stop the rest; `forbidden`, `unsupported` and
 `unreachable` do, and the remaining keys come out `skipped`. The JSON is
 printed even on failure; the exit code is the first failure's (4, 3, 8, 7).
 
+### Import issues with their original dates
+
+To bring issues over from another system keeping what `issue create` cannot
+set: creation, update and resolution dates, reporter, a status reached
+without walking the workflow, comments and worklogs with their own author
+and date. It only creates issues. Needs Jira administrator rights.
+
+```sh
+jira8 issue import issues.json --markdown --dry-run   # check and see the requests
+jira8 issue import issues.json --markdown -o json
+cat issues.json | jira8 issue import - --batch 200 --timeout 1h
+```
+
+The file is the JSON format of Jira's importer. Checked and normalised by
+jira8 (names case-insensitive, dates as `YYYY-MM-DD` = 09:00, `YYYY-MM-DDTHH:MM`
+local, or RFC 3339):
+
+```json
+{"projects": [{"key": "ABC", "issues": [{
+  "externalId": "old-system-42",
+  "summary": "…", "issueType": "Task", "status": "Done", "resolution": "Done",
+  "priority": "Major", "reporter": "jdoe", "assignee": "jdoe", "watchers": ["jdoe"],
+  "created": "2019-03-15", "updated": "2019-04-02T12:00", "resolutionDate": "2019-04-01T09:30",
+  "description": "…",
+  "comments": [{"author": "jdoe", "body": "…", "created": "2019-03-20"}],
+  "worklogs": [{"author": "jdoe", "startDate": "2019-03-21", "timeSpent": "PT1H30M", "comment": "…"}]
+}]}]}
+```
+
+- Refused before sending, all problems listed at once (exit 1): a project
+  that does not exist (the importer would create it), a user that does not
+  exist (it would create it, inactive; `"users"` is refused too), an unknown
+  issue type, status, resolution or priority, a done-category status
+  without resolution or another status with one, `resolutionDate` without
+  resolution, a bad date.
+- `--markdown` converts `description`, `environment` and comment bodies.
+- Without `updated`, jira8 sends the latest date the issue carries.
+  **Issues with worklogs get the import time as update date anyway**: the
+  importer ignores `updated` for them. The answer warns about it.
+- Give every issue an `externalId`: it fills the "External issue ID" field
+  (the importer creates that field on its first use), and an issue whose
+  `externalId` was already imported is skipped, so re-running a file never
+  duplicates (the answer says how many were skipped).
+- Other fields of the importer's format (labels, components, versions,
+  custom field values, history, links) go through unchecked.
+- `--batch` (default 500) issues per import job, run one after another; a
+  file with `links` goes in one job. `--timeout` (default 30m) per job.
+- `-o json`: `{jobs, issues, created: [{key, summary, url}], warnings,
+  failures}`. Failures in a job stop the rest (exit 5); the issues already
+  created are listed. A missing importer is exit 8.
+
 ## Labels, components, versions and custom fields
 
 ```sh
@@ -413,7 +464,7 @@ command usage. The exit code tells what failed:
 | 5 | Jira rejected the request (400, 409, other 4xx) | read the message below |
 | 6 | Jira failed (5xx) or kept rate-limiting | retry later |
 | 7 | Jira was not reached (network, VPN, timeout) | tell the user; do not loop |
-| 8 | this Jira version lacks the endpoint (`issue reindex`) | tell the user; there is no fallback |
+| 8 | this Jira lacks the endpoint (`issue reindex`) or the importer (`issue import`) | tell the user; there is no fallback |
 
 - `Jira API error (HTTP n): message; field: message`:
   - `400` naming a value (`Priority name 'High' is not valid`): check
