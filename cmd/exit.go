@@ -17,6 +17,7 @@ const (
 	ExitRejected    = 5 // Jira rejected the request: 400, 409, other 4xx
 	ExitUnavailable = 6 // 5xx, or 429 after the retries
 	ExitUnreachable = 7 // no answer: network, VPN, timeout
+	ExitUnsupported = 8 // this Jira version lacks the endpoint
 )
 
 // usageError marks an error cobra raised before running the command.
@@ -35,6 +36,9 @@ func ExitCode(err error) int {
 	}
 	if errors.Is(err, client.ErrUnreachable) {
 		return ExitUnreachable
+	}
+	if errors.Is(err, client.ErrUnsupported) {
+		return ExitUnsupported
 	}
 	var apiErr *client.APIError
 	if !errors.As(err, &apiErr) {
