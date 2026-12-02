@@ -2,6 +2,7 @@ package issue
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -86,7 +87,7 @@ func TestPrepareImportRefuses(t *testing.T) {
 func TestSplitImport(t *testing.T) {
 	doc := importDoc(t, `{"projects":[{"key":"ABC","versions":[],"issues":[{"summary":"1"},{"summary":"2"},{"summary":"3"}]},
 		{"key":"XYZ","issues":[{"summary":"4"}]}]}`)
-	batches, err := splitImport(doc, 2)
+	batches, err := splitImport(doc, 2, maxImportBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,11 +105,37 @@ func TestSplitImport(t *testing.T) {
 	if want := "ABC:1,ABC:2|ABC:3,XYZ:4"; strings.Join(got, "|") != want {
 		t.Errorf("batches = %v, want %s", got, want)
 	}
-	if one, _ := splitImport(doc, 10); len(one) != 1 {
+	if one, _ := splitImport(doc, 10, maxImportBytes); len(one) != 1 {
 		t.Errorf("small file must stay whole")
 	}
 	doc["links"] = []any{map[string]any{"name": "Blocks"}}
-	if _, err := splitImport(doc, 2); err == nil || !strings.Contains(err.Error(), "--batch 4") {
+	if _, err := splitImport(doc, 2, maxImportBytes); err == nil || !strings.Contains(err.Error(), "--batch 4") {
 		t.Errorf("links must refuse splitting: %v", err)
+	}
+}
+
+func TestSplitImportBySize(t *testing.T) {
+	big := strings.Repeat("x", 400)
+	doc := importDoc(t, `{"projects":[{"key":"ABC","issues":[`+
+		`{"summary":"1","description":"`+big+`"},{"summary":"2","description":"`+big+`"},`+
+		`{"summary":"3","description":"`+big+`"}]}]}`)
+	batches, err := splitImport(doc, 500, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(batches) != 2 {
+		t.Fatalf("got %d batches, want 2 (two issues fit in 1000 bytes, three do not)", len(batches))
+	}
+	for i, b := range batches {
+		if data, _ := json.Marshal(b); len(data) > 1000 {
+			t.Errorf("batch %d is %d bytes, over 1000", i+1, len(data))
+		}
+	}
+	if _, err := splitImport(doc, 500, 300); err == nil || !strings.Contains(err.Error(), "alone is") {
+		t.Errorf("an issue bigger than a request must be refused: %v", err)
+	}
+	doc["links"] = []any{map[string]any{"name": "Blocks"}}
+	if _, err := splitImport(doc, 500, 1000); err == nil || !strings.Contains(err.Error(), "split it by hand") {
+		t.Errorf("links over the size must be refused: %v", err)
 	}
 }
