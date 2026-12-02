@@ -42,7 +42,7 @@ Needs Jira administrator rights.`,
 
 func init() {
 	importCmd.Flags().Bool("markdown", false, "Description, environment and comment bodies are Markdown: convert them to Wiki Markup")
-	importCmd.Flags().Int("batch", 500, "Issues per import job; a file with links goes in one job")
+	importCmd.Flags().Int("batch", 500, "Most issues per import job (jobs also stay under 3 MB); a file with links goes in one job")
 	importCmd.Flags().Duration("timeout", 30*time.Minute, "How long to wait for each import job")
 }
 
@@ -82,7 +82,7 @@ func runImport(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	batches, err := splitImport(doc, batch)
+	batches, err := splitImport(doc, batch, maxImportBytes)
 	if err != nil {
 		return err
 	}
@@ -174,10 +174,19 @@ func importProjects(doc map[string]any) []string {
 	return keys
 }
 
-// splitImport cuts doc into documents of at most n issues, keeping file
-// order. Links refer to issues of the same job, so a file with links is
-// never cut.
-func splitImport(doc map[string]any, n int) ([]map[string]any, error) {
+// maxImportBytes caps the body of one import request. Proxies in front of
+// Jira cut bigger requests without an HTTP answer (one measured at ~3.3 MB),
+// which would look like Jira being unreachable.
+const maxImportBytes = 3_000_000
+
+// splitImport cuts doc into documents of at most n issues and maxBytes of
+// JSON, keeping file order. Links refer to issues of the same job, so a file
+// with links is never cut.
+func splitImport(doc map[string]any, n, maxBytes int) ([]map[string]any, error) {
+	whole, err := json.Marshal(doc)
+	if err != nil {
+		return nil, err
+	}
 	projects, _ := doc["projects"].([]any)
 	total := 0
 	for _, pv := range projects {
@@ -185,35 +194,66 @@ func splitImport(doc map[string]any, n int) ([]map[string]any, error) {
 		is, _ := p["issues"].([]any)
 		total += len(is)
 	}
-	if total <= n {
+	if total <= n && len(whole) <= maxBytes {
 		return []map[string]any{doc}, nil
 	}
 	if links, _ := doc["links"].([]any); len(links) > 0 {
-		return nil, fmt.Errorf("the file has links, which need all %d issues in one job: pass --batch %d or more", total, total)
+		if total > n {
+			return nil, fmt.Errorf("the file has links, which need all %d issues in one job: pass --batch %d or more", total, total)
+		}
+		return nil, fmt.Errorf("the file has links, which need one job, but it is %d bytes and one request takes at most %d: split it by hand, keeping linked issues together", len(whole), maxBytes)
 	}
+
+	// Room for the top-level and project fields that every batch repeats.
+	shell := map[string]any{}
+	for k, v := range doc {
+		if k != "projects" {
+			shell[k] = v
+		}
+	}
+	shellBytes, _ := json.Marshal(shell)
+	overhead := len(shellBytes) + 64
 
 	var out []map[string]any
 	var cur, curProj map[string]any
-	count := 0
+	count, size := 0, 0
 	for _, pv := range projects {
 		p, _ := pv.(map[string]any)
 		issues, _ := p["issues"].([]any)
+		projShell := map[string]any{}
+		for k, v := range p {
+			if k != "issues" {
+				projShell[k] = v
+			}
+		}
+		projBytes, _ := json.Marshal(projShell)
 		curProj = nil
-		for _, iv := range issues {
-			if cur == nil || count == n {
+		for ii, iv := range issues {
+			ib, err := json.Marshal(iv)
+			if err != nil {
+				return nil, err
+			}
+			need := len(ib) + 1
+			if curProj == nil {
+				need += len(projBytes) + 16
+			}
+			if overhead+len(projBytes)+16+len(ib) > maxBytes {
+				return nil, fmt.Errorf("%s issue %d (%q) alone is %d bytes, over the %d a request can take: shorten it (comments, description)",
+					str(p["key"]), ii+1, str(iv.(map[string]any)["summary"]), len(ib), maxBytes)
+			}
+			if cur == nil || count == n || overhead+size+need > maxBytes {
 				cur = map[string]any{}
-				for k, v := range doc {
-					if k != "projects" {
-						cur[k] = v
-					}
+				for k, v := range shell {
+					cur[k] = v
 				}
 				cur["projects"] = []any{}
 				out = append(out, cur)
-				curProj, count = nil, 0
+				curProj, count, size = nil, 0, 0
+				need = len(ib) + 1 + len(projBytes) + 16
 			}
 			if curProj == nil {
 				curProj = map[string]any{}
-				for k, v := range p {
+				for k, v := range projShell {
 					curProj[k] = v
 				}
 				curProj["issues"] = []any{}
@@ -221,6 +261,7 @@ func splitImport(doc map[string]any, n int) ([]map[string]any, error) {
 			}
 			curProj["issues"] = append(curProj["issues"].([]any), iv)
 			count++
+			size += need
 		}
 	}
 	return out, nil

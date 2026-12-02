@@ -300,8 +300,11 @@ local, or RFC 3339):
   duplicates (the answer says how many were skipped).
 - Other fields of the importer's format (labels, components, versions,
   custom field values, history, links) go through unchecked.
-- `--batch` (default 500) issues per import job, run one after another; a
-  file with `links` goes in one job. `--timeout` (default 30m) per job.
+- `--batch` (default 500) caps the issues per import job; jobs also stay
+  under 3 MB of JSON, because proxies cut bigger requests without an answer
+  (that would show as exit 7). Jobs run one after another. A file with
+  `links` goes in one job, so it must fit both caps; an issue over 3 MB on
+  its own is refused. `--timeout` (default 30m) per job.
 - `-o json`: `{jobs, issues, created: [{key, summary, url}], warnings,
   failures}`. Failures in a job stop the rest (exit 5); the issues already
   created are listed. A missing importer is exit 8.
