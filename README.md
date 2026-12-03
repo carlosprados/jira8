@@ -170,6 +170,18 @@ jira8 issue edit MYPROJ-123 --due-date 2026-09-24 --original-estimate 5d
 jira8 issue edit MYPROJ-123 --due-date ""              # clear the due date
 ```
 
+### Delete issues
+
+```bash
+jira8 issue delete MYPROJ-123 --dry-run                 # show what would be deleted
+jira8 issue delete MYPROJ-123 MYPROJ-124                # asks once; --yes in scripts
+jira8 issue delete MYPROJ-123 --subtasks --yes -o json  # with its sub-tasks: Jira refuses a parent otherwise
+```
+
+Deleting cannot be undone and needs the Delete Issues permission. Jira sends its
+"Issue Deleted" notification as the project's scheme says; the REST API has no
+switch to silence it.
+
 `--due-date` sets Jira's `duedate` field (`YYYY-MM-DD`). `--original-estimate`
 sets `timetracking.originalEstimate`, in Jira's own shorthand (`3d`, `5h`,
 `30m`) — this is the up-front estimate, not time already spent; log actual

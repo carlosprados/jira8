@@ -454,6 +454,15 @@ func (c *Client) DeleteWorklog(ctx context.Context, key, worklogID string) error
 	return err
 }
 
+// DeleteIssue deletes an issue for good. With subtasks it deletes its
+// sub-tasks too; without, Jira refuses an issue that has any (400), so a
+// parent is never left behind half-deleted by accident.
+func (c *Client) DeleteIssue(ctx context.Context, key string, subtasks bool) error {
+	path := "/issue/" + url.PathEscape(key) + "?deleteSubtasks=" + strconv.FormatBool(subtasks)
+	_, err := c.do(ctx, http.MethodDelete, path, nil)
+	return err
+}
+
 // AddComment adds a comment to an issue.
 func (c *Client) AddComment(ctx context.Context, key string, req *models.AddCommentRequest) (*models.Comment, error) {
 	data, err := c.do(ctx, http.MethodPost, "/issue/"+url.PathEscape(key)+"/comment", req)

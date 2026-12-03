@@ -41,6 +41,7 @@ is coloured and may change. Every Jira command honours `-o json`, writes include
 | `user search`, `user me` | array / one `{name, key, displayName, emailAddress, active}` |
 | `project fields`, `issue fields` | array of `{id, name, required, type, items?, custom?, operations?, allowed?}` |
 | `*-delete`, `attachment delete` | `{…, id, deleted: true}` |
+| `issue delete` | array of `{key, status, error?}`; status `deleted`, `not_found`, `forbidden`, `rejected`, `unreachable`, `error` or `skipped` |
 | any write with `--dry-run` | `{dry_run: true, requests: [{method, path, body?, files?}]}` |
 | `markup md2wiki`, `markup wiki2md` | `{wiki}` / `{markdown}` |
 | `open` | `{key, url}` (does not launch a browser) |
@@ -437,19 +438,29 @@ jira8 issue comment-delete ABC-123 --id 84887 --yes
 jira8 issue worklog-delete ABC-123 --id 27705 --yes
 jira8 issue attachment delete 45821 --yes        # ids from the *-list commands
 jira8 issue link-delete 55539 --yes              # id from issue links
+jira8 issue delete ABC-123 ABC-124 --yes         # whole issues
+jira8 issue delete ABC-123 --subtasks --yes -o json
 ```
 
 They ask on a terminal. Without one (your case) they fail with exit 1 unless
 you pass `--yes`. Pass it only after the user confirmed that exact deletion:
 nothing deleted can be recovered.
 
+- `issue delete` asks once for all its keys and deletes them one by one. Jira
+  refuses an issue with sub-tasks (`rejected`) unless `--subtasks`, which
+  deletes them too. A missing or refused key does not stop the rest; missing
+  rights or no network do, and the keys not tried come out `skipped`. Exit
+  code: the first failure's. It needs the Delete Issues permission, and Jira
+  sends its "Issue Deleted" notification as the project's scheme says: there
+  is no switch to silence it. Run it with `--dry-run` first to show the keys.
+
 ## Not possible with jira8
 
 Say so instead of improvising with the REST API:
 
 - sprints and votes;
-- deleting, cloning or moving issues to another project (Jira Server 8 has no
-  REST endpoint to move; it is done in the web UI);
+- cloning or moving issues to another project (Jira Server 8 has no REST
+  endpoint to move; it is done in the web UI);
 - filters, dashboards, boards configuration, admin settings.
 
 ## Errors
