@@ -446,11 +446,13 @@ They ask on a terminal. Without one (your case) they fail with exit 1 unless
 you pass `--yes`. Pass it only after the user confirmed that exact deletion:
 nothing deleted can be recovered.
 
-- `issue delete` asks once for all its keys and deletes them one by one. Jira
-  refuses an issue with sub-tasks (`rejected`) unless `--subtasks`, which
-  deletes them too. A missing or refused key does not stop the rest; missing
-  rights or no network do, and the keys not tried come out `skipped`. Exit
-  code: the first failure's. It needs the Delete Issues permission, and Jira
+- `issue delete` asks once for all its keys and deletes them one by one
+  (repeated keys once). Jira refuses an issue with sub-tasks (`rejected`)
+  unless `--subtasks`, which deletes them too: then do not list the sub-tasks
+  as well, they would come out `not_found`. A missing or refused key does not
+  stop the rest. Missing the permission (403) skips the other keys of that
+  project; failed authentication or no network skip every key left. Keys not
+  tried come out `skipped`. Exit code: the first failure's. It needs the Delete Issues permission, and Jira
   sends its "Issue Deleted" notification as the project's scheme says: there
   is no switch to silence it. Run it with `--dry-run` first to show the keys.
 

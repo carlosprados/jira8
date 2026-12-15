@@ -21,9 +21,12 @@ permission. Jira sends its "Issue Deleted" notification as the project's
 notification scheme says: the REST API has no switch to silence it.
 
 Asks for confirmation once, naming every key; --yes skips it. Keys are done
-one by one. A missing issue or one Jira refuses does not stop the rest;
-missing rights or a network failure do, and the keys not tried come out as
-skipped. The exit code is the first failure's.`,
+one by one, repeated keys once. A missing issue or one Jira refuses does not
+stop the rest. Missing the permission (403) skips the other keys of that
+project; failed authentication or no network skip every key left. Keys not
+tried come out as skipped. The exit code is the first failure's. With
+--subtasks, do not list the sub-tasks too: they are gone with their parent and
+would come out as not_found.`,
 	Example: "  jira8 issue delete ABC-123\n  jira8 issue delete ABC-123 ABC-124 --subtasks --yes -o json\n  jira8 issue delete ABC-123 --dry-run",
 	Args:    cobra.MinimumNArgs(1),
 	RunE:    runDelete,
@@ -48,9 +51,10 @@ func runDelete(cmd *cobra.Command, args []string) error {
 	subtasks, _ := cmd.Flags().GetBool("subtasks")
 	yes, _ := cmd.Flags().GetBool("yes")
 
-	what := "issue " + args[0]
-	if len(args) > 1 {
-		what = fmt.Sprintf("%d issues (%s)", len(args), strings.Join(args, ", "))
+	keys := uniqueKeys(args)
+	what := "issue " + keys[0]
+	if len(keys) > 1 {
+		what = fmt.Sprintf("%d issues (%s)", len(keys), strings.Join(keys, ", "))
 	}
 	if subtasks {
 		what += " and their sub-tasks"
@@ -60,10 +64,12 @@ func runDelete(cmd *cobra.Command, args []string) error {
 	}
 
 	var firstErr error
-	out := make([]deleteOutcome, 0, len(args))
-	for _, key := range args {
+	stopAll := false
+	blocked := map[string]bool{} // projects where Jira refused the permission
+	out := make([]deleteOutcome, 0, len(keys))
+	for _, key := range keys {
 		o := deleteOutcome{Key: key}
-		if firstErr != nil && fatalDelete(firstErr) {
+		if stopAll || blocked[projectOf(key)] {
 			o.Status = "skipped"
 			out = append(out, o)
 			continue
@@ -72,6 +78,12 @@ func runDelete(cmd *cobra.Command, args []string) error {
 			o.Status, o.Error = deleteStatus(err), err.Error()
 			if firstErr == nil {
 				firstErr = fmt.Errorf("%s: %w", key, err)
+			}
+			switch deleteScope(err) {
+			case scopeAll:
+				stopAll = true
+			case scopeProject:
+				blocked[projectOf(key)] = true
 			}
 		} else {
 			o.Status = "deleted"
@@ -95,10 +107,50 @@ func runDelete(cmd *cobra.Command, args []string) error {
 	return firstErr
 }
 
-// fatalDelete reports an error that would fail every other key too.
-func fatalDelete(err error) bool {
-	s := deleteStatus(err)
-	return s == "forbidden" || s == "unreachable"
+// What a failure stops: nothing else, the keys of the same project (403: the
+// Delete Issues permission is per project) or every other key (401, no network).
+const (
+	scopeKey = iota
+	scopeProject
+	scopeAll
+)
+
+func deleteScope(err error) int {
+	if errors.Is(err, client.ErrUnreachable) {
+		return scopeAll
+	}
+	var apiErr *client.APIError
+	if errors.As(err, &apiErr) {
+		switch apiErr.StatusCode {
+		case http.StatusUnauthorized:
+			return scopeAll
+		case http.StatusForbidden:
+			return scopeProject
+		}
+	}
+	return scopeKey
+}
+
+// projectOf returns the project key of an issue key (ABC-123 → ABC).
+func projectOf(key string) string {
+	if i := strings.LastIndex(key, "-"); i > 0 {
+		return strings.ToUpper(key[:i])
+	}
+	return strings.ToUpper(key)
+}
+
+// uniqueKeys drops repeated keys (case-insensitive), keeping the first spelling
+// and the order: deleting a key twice would report the second as not_found.
+func uniqueKeys(keys []string) []string {
+	seen := make(map[string]bool, len(keys))
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		if u := strings.ToUpper(k); !seen[u] {
+			seen[u] = true
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 func deleteStatus(err error) string {
