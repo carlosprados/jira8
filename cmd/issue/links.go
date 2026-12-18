@@ -43,11 +43,16 @@ type LinkRow struct {
 	Status    string `json:"status,omitempty"`
 }
 
+// linkRow reads an entry of fields.issuelinks from the issue that holds it.
+// Jira leaves that issue's own side out and names the other one by its place
+// in the outward phrase: outwardIssue X means "this issue blocks X", and
+// inwardIssue X means "this issue is blocked by X" (checked against the issue
+// history on Jira 8.7.1; see models.IssueLink).
 func linkRow(l models.IssueLink) LinkRow {
 	r := LinkRow{ID: l.ID, Type: l.Type.Name, Direction: "outward", Phrase: l.Type.Outward}
-	other := l.InwardIssue
+	other := l.OutwardIssue
 	if other == nil {
-		r.Direction, r.Phrase, other = "inward", l.Type.Inward, l.OutwardIssue
+		r.Direction, r.Phrase, other = "inward", l.Type.Inward, l.InwardIssue
 	}
 	if other != nil {
 		r.Key = other.Key
@@ -99,13 +104,7 @@ func runLinkDelete(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	var outward, inward string
-	if link.OutwardIssue != nil {
-		outward = link.OutwardIssue.Key
-	}
-	if link.InwardIssue != nil {
-		inward = link.InwardIssue.Key
-	}
+	outward, inward := linkEnds(link)
 	desc := fmt.Sprintf("%s %s %s", outward, link.Type.Outward, inward)
 
 	if ok, err := app.Confirm(fmt.Sprintf("Delete link %s (%s)?", id, desc), yes); !ok {
@@ -116,4 +115,18 @@ func runLinkDelete(cmd *cobra.Command, args []string) error {
 	}
 	return app.Done(map[string]any{"id": id, "outward": outward, "type": link.Type.Name, "inward": inward, "deleted": true},
 		"Link %s deleted (%s)", id, desc)
+}
+
+// linkEnds returns the keys of a link read with GET /issueLink/{id} as jira8
+// names them: outward is the subject of the outward phrase and inward its
+// object ("outward blocks inward"), as in 'issue link OUTWARD INWARD'. Jira's
+// own fields say it the other way round: inwardIssue is the subject.
+func linkEnds(l *models.IssueLink) (outward, inward string) {
+	if l.InwardIssue != nil {
+		outward = l.InwardIssue.Key
+	}
+	if l.OutwardIssue != nil {
+		inward = l.OutwardIssue.Key
+	}
+	return outward, inward
 }

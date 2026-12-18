@@ -391,10 +391,11 @@ type IssueLinkComment struct {
 	Body string `json:"body"`
 }
 
-// IssueLinkRequest is the POST body for /rest/api/2/issueLink. The outward
-// issue is the subject of the relationship ("OUTWARD <outward-phrase> INWARD",
-// e.g. "ABC-207 blocks ABC-214"). For symmetric types like "Relates" the
-// direction is irrelevant.
+// IssueLinkRequest is the POST body for /rest/api/2/issueLink. Jira reads it
+// as "InwardIssue <outward phrase> OutwardIssue": InwardIssue ABC-207 and
+// OutwardIssue ABC-214 with type Blocks store "ABC-207 blocks ABC-214". The
+// field names read backwards; checked on Jira 8.7.1 against the history of the
+// issues linked. For symmetric types like "Relates" the direction is irrelevant.
 type IssueLinkRequest struct {
 	Type         IssueLinkTypeRef  `json:"type"`
 	InwardIssue  LinkedIssueRef    `json:"inwardIssue"`
@@ -590,6 +591,10 @@ type RankIssuesRequest struct {
 
 // IssueLink is an existing link as Jira returns it, inside fields.issuelinks
 // (only the other issue is set) or from GET /issueLink/{id} (both are set).
+// Either way InwardIssue is the subject of the outward phrase and OutwardIssue
+// its object, as in IssueLinkRequest: from the issue that holds it, an entry
+// with OutwardIssue X reads "this issue blocks X", and one with InwardIssue X
+// reads "this issue is blocked by X".
 type IssueLink struct {
 	ID           string        `json:"id"`
 	Type         IssueLinkType `json:"type"`
