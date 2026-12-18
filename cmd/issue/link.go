@@ -53,20 +53,28 @@ func runLink(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("link type %q not found; available: %s", typeName, strings.Join(app.Names(types, linkTypeName), ", "))
 	}
 
-	req := &models.IssueLinkRequest{
-		Type:         models.IssueLinkTypeRef{Name: match.Name},
-		OutwardIssue: models.LinkedIssueRef{Key: outward},
-		InwardIssue:  models.LinkedIssueRef{Key: inward},
-	}
-	if comment != "" {
-		req.Comment = &models.IssueLinkComment{Body: comment}
-	}
-	if err := a.Client.LinkIssues(context.Background(), req); err != nil {
+	if err := a.Client.LinkIssues(context.Background(), linkRequest(match.Name, outward, inward, comment)); err != nil {
 		return err
 	}
 
 	return app.Done(map[string]string{"outward": outward, "type": match.Name, "inward": inward},
 		"Linked %s %s %s", outward, match.Outward, inward)
+}
+
+// linkRequest builds the POST /issueLink body that stores "outward <outward
+// phrase> inward" (e.g. "ABC-207 blocks ABC-214"). Jira reads that body as
+// "inwardIssue <outward phrase> outwardIssue", so the subject goes in
+// inwardIssue: the names are the other way round from jira8's arguments.
+func linkRequest(typeName, outward, inward, comment string) *models.IssueLinkRequest {
+	req := &models.IssueLinkRequest{
+		Type:         models.IssueLinkTypeRef{Name: typeName},
+		InwardIssue:  models.LinkedIssueRef{Key: outward},
+		OutwardIssue: models.LinkedIssueRef{Key: inward},
+	}
+	if comment != "" {
+		req.Comment = &models.IssueLinkComment{Body: comment}
+	}
+	return req
 }
 
 func runLinkTypes(cmd *cobra.Command, args []string) error {

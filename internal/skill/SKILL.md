@@ -106,6 +106,10 @@ jira8 epic children ABC-42 -o json
 - `issue links` reads each link from the issue's side: `phrase` is what this
   issue does to `key` (`direction: outward`) or suffers from it (`inward`).
   `link-delete` answers which link it removed: `{id, outward, type, inward, deleted}`.
+  In `link` and `link-delete`, `outward` is the subject: "`outward` blocks `inward`".
+- Jira's own field names read the other way round. In `issue view -o json`,
+  `fields.issuelinks` names only the other issue: `outwardIssue: X` is "this
+  issue blocks X", `inwardIssue: X` is "this issue is blocked by X".
 - `issue list` filters combine with AND; `--label` repeats (all of them).
   `--text` searches summary, description and comments. Dates take
   `YYYY-MM-DD` or a relative period (`-7d`, `-2w`, `-12h`).
